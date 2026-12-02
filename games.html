@@ -350,7 +350,8 @@ var VK=(function(){
  return {apply:apply,open:open,pick:pick,st:st};
 })();
 
-function speakTxt(t){try{if(!window.speechSynthesis||!t)return;var u=new SpeechSynthesisUtterance(t);VK.apply(u);speechSynthesis.cancel();speechSynthesis.speak(u)}catch(e){}}
+function ttNum2(t){var C='零一二三四五六七八九';return String(t).replace(/(^|[^0-9.])([0-9])(?=[ ]*成)/g,function(m,p,d){return p+C[d]}).replace(/成([ ]*)([0-9])(?![0-9.])/g,function(m,sp,d){return '成'+C[d]})}
+function speakTxt(t){try{if(!window.speechSynthesis||!t)return;t=ttNum2(t);var u=new SpeechSynthesisUtterance(t);VK.apply(u);speechSynthesis.cancel();speechSynthesis.speak(u)}catch(e){}}
 function stopSay(){try{if(window.speechSynthesis)speechSynthesis.cancel()}catch(e){}}
 function setQ(t){if(!R)return;R.qs=t;if(S.say)speakTxt(t)}
 function mulSay(a,b){return a+'成'+b+'，答案是什麼'}

@@ -1292,6 +1292,7 @@ function drawAch(){var n=Object.keys(S.ach).length;
   '<div class="panel"><h3>'+T('我的紀錄')+'</h3><div class="row"><span>'+T('打贏的關卡')+'</span><b class="nz">'+S.wins+'</b></div><div class="row"><span>'+T('答對的題目')+'</span><b class="nz">'+S.totalOk+'</b></div><div class="row"><span>'+T('最多連擊')+'</span><b class="nz">'+S.bestCombo+'</b></div><div class="row"><span>'+T('連續登入')+'</span><b class="nz">'+S.streak.n+'</b></div></div>'}
 
 // ================= 念題目 =================
+function ttNum2(t){var C='零一二三四五六七八九';return String(t).replace(/(^|[^0-9.])([0-9])(?=[ ]*成)/g,function(m,p,d){return p+C[d]}).replace(/成([ ]*)([0-9])(?![0-9.])/g,function(m,sp,d){return '成'+C[d]})}
 function speakText(q){var s='';if(q.t){s=q.t.replace(/\{(\w+)\}/g,function(m,k){return q.tv[k]}).replace(/[？?]/g,'')}
  s=s.replace(/是多少$/,'，答案是什麼').replace(/多少(?=[\u4e00-\u9fff])/g,'幾').replace(/多少$/,'，答案是什麼');
  var h=String(q.h||'').replace(/<span class="mixw">(.*?)<\/span>/g,'$1又').replace(/<span class="fr"><i>(.*?)<\/i><i>(.*?)<\/i><\/span>/g,'$2分之$1').replace(/<[^>]+>/g,'');
@@ -1363,7 +1364,7 @@ var VK=(function(){
 var SPEAKING=false;
 function duck(on){SPEAKING=on;try{if(!AC)return;if(on){musicStop(true);AC.suspend()}else if(!PAUSED){AC.resume().then(function(){if(S.music&&MU.want)musicPlay(MU.want)})}}catch(e){}}
 function toggleAutoSay(b){S.autoSay=!S.autoSay;save();if(b){b.classList.toggle('on',S.autoSay);b.innerHTML='🗣️ '+T(S.autoSay?'自動念：開':'自動念：關')}if(S.autoSay)speakQ();}
-function speakQ(){if(!G||!G.q)return;try{var u=new SpeechSynthesisUtterance(speakText(G.q));VK.apply(u);duck(true);var done=function(){setTimeout(function(){duck(false)},700)};u.onend=done;u.onerror=done;setTimeout(function(){if(SPEAKING&&!speechSynthesis.speaking)duck(false)},12000);speechSynthesis.cancel();speechSynthesis.speak(u)}catch(e){}}
+function speakQ(){if(!G||!G.q)return;try{var u=new SpeechSynthesisUtterance(ttNum2(speakText(G.q)));VK.apply(u);duck(true);var done=function(){setTimeout(function(){duck(false)},700)};u.onend=done;u.onerror=done;setTimeout(function(){if(SPEAKING&&!speechSynthesis.speaking)duck(false)},12000);speechSynthesis.cancel();speechSynthesis.speak(u)}catch(e){}}
 
 // ================= 年級推薦 =================
 var RGRADE={mul:[2,3],low:[1,2],mid:[3,4],high:[5,6]};

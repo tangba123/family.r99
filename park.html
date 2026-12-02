@@ -503,7 +503,8 @@ var VK=(function(){
 
 var SPEAKING=false;
 function duck(on){SPEAKING=on;try{if(!AC)return;if(on){musicStop(true);AC.suspend()}else if(!PAUSED){AC.resume().then(function(){if(S.music&&MU.want)musicPlay(MU.want)})}}catch(e){}}
-function say(t){try{var u=new SpeechSynthesisUtterance(t);VK.apply(u);duck(true);var done=function(){setTimeout(function(){duck(false)},500)};u.onend=done;u.onerror=done;setTimeout(function(){if(SPEAKING&&!speechSynthesis.speaking)duck(false)},12000);speechSynthesis.cancel();speechSynthesis.speak(u)}catch(e){duck(false)}}
+function ttNum2(t){var C='零一二三四五六七八九';return String(t).replace(/(^|[^0-9.])([0-9])(?=[ ]*成)/g,function(m,p,d){return p+C[d]}).replace(/成([ ]*)([0-9])(?![0-9.])/g,function(m,sp,d){return '成'+C[d]})}
+function say(t){t=ttNum2(t);try{var u=new SpeechSynthesisUtterance(t);VK.apply(u);duck(true);var done=function(){setTimeout(function(){duck(false)},500)};u.onend=done;u.onerror=done;setTimeout(function(){if(SPEAKING&&!speechSynthesis.speaking)duck(false)},12000);speechSynthesis.cancel();speechSynthesis.speak(u)}catch(e){duck(false)}}
 $('vkBtn').onclick=function(){VK.open()};
 // ---------- 音效與音樂 ----------
 var AC=null,PAUSED=false;
