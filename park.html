@@ -179,19 +179,28 @@ table.map td.m1{background:#d9f2e3}table.map td.m2{background:#8fd6aa}
 <script type="module">
 import {initializeApp} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
 import {getAuth,signInWithEmailAndPassword,onAuthStateChanged,signOut,setPersistence,browserLocalPersistence} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
-import {getFirestore,doc,getDoc,setDoc,collection,getDocs,serverTimestamp} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
+import {getFirestore,initializeFirestore,doc,getDoc,setDoc,collection,getDocs,serverTimestamp} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
 
 const firebaseConfig={"apiKey": "AIzaSyBhpd4pDiVT9suLCvP4ys35qReI8OlaJQ4", "authDomain": "tangba-123.firebaseapp.com", "projectId": "tangba-123", "storageBucket": "tangba-123.firebasestorage.app", "messagingSenderId": "256828390653", "appId": "1:256828390653:web:fc76cddb05db53f4ccd294"};
 const PARENT_UIDS=["9EQCZLh8l2eISIrzAP1C7cViqXi2"];      // 家長帳號（可以看全部人的紀錄）
 const DOMAIN="@family.app";              // 帳號沒打 @ 時自動補上
 const STORES=[["tt99", "data_tt99", "tt99.owner"]];   // [這頁的瀏覽器資料名稱, 雲端欄位, 主人標記]
+const OWN="tt99";   // 這頁自己的遊戲紀錄
 const WATCH=new Set(STORES.map(s=>s[0]));
+const FIELD={};STORES.forEach(([k,f,ow])=>FIELD[k]=f);
 
-const app=initializeApp(firebaseConfig), auth=getAuth(app), db=getFirestore(app);
+const app=initializeApp(firebaseConfig), auth=getAuth(app);
+let db;try{db=initializeFirestore(app,{experimentalForceLongPolling:true});}catch(e){db=getFirestore(app);}   // iPad Safari 寫入比較不會卡住
 setPersistence(auth,browserLocalPersistence).catch(()=>{});
 const $=id=>document.getElementById(id);
-const rawSet=localStorage.setItem.bind(localStorage);
-let user=null, started=false, upT=null, dirty=false;
+const rawSet=localStorage.setItem.bind(localStorage), rawGet=localStorage.getItem.bind(localStorage), rawDel=localStorage.removeItem.bind(localStorage);
+let user=null, started=false, upT=null, busy=false, again=false, lastErr="", lastOk=0, stale=false, retryT=null;
+const base={}, synced={};   // synced：這個分頁最後一次和雲端一致時的內容                        // 這個分頁最後一次和雲端一致時，雲端的版本時間（每個欄位）
+const PEND=k=>k+".pend", BASE=k=>k+".base";   // 這台裝置「還沒上傳的修改」標記、最後同步的版本
+const isPend=k=>!!rawGet(PEND(k))||(k in synced&&(rawGet(k)||"")!==synced[k]);   // 也抓得到嵌在裡面的遊戲直接寫入的修改
+const pendList=()=>STORES.filter(([k])=>isPend(k));
+const withTO=(p,ms)=>Promise.race([p,new Promise((_,rej)=>setTimeout(()=>rej({code:"timeout"}),ms))]);
+const ERRS={"timeout":"網路太慢、連不上雲端","permission-denied":"沒有寫入權限","invalid-argument":"資料太大，雲端存不下","resource-exhausted":"資料太大或今天用量到上限","unavailable":"網路連不上","quota":"這台裝置的瀏覽器空間滿了"};
 
 const ERR={"auth/invalid-credential":"帳號或密碼不對，再試一次","auth/wrong-password":"帳號或密碼不對，再試一次","auth/user-not-found":"沒有這個帳號","auth/invalid-email":"帳號格式不對","auth/user-disabled":"這個帳號已經停用，請找家長","auth/too-many-requests":"試太多次了，請等一下再試","auth/network-request-failed":"網路連不上，請檢查網路"};
 $("gform").addEventListener("submit",async e=>{
@@ -201,44 +210,90 @@ $("gform").addEventListener("submit",async e=>{
   catch(err){ $("gerr").textContent=ERR[err.code]||("登入失敗："+(err.code||err.message)); $("gbtn").disabled=false; }
 });
 
-async function upload(){
-  if(!user||!dirty) return; dirty=false;
-  const o={email:user.email,updatedAt:serverTimestamp()}; STORES.forEach(([k,f])=>{o[f]=localStorage.getItem(k)||""});
-  try{ await setDoc(doc(db,"users",user.uid),o,{merge:true}); setStat("☁️ 已同步"); }
-  catch(e){ dirty=true; setStat("⚠️ 尚未同步"); }
+function setStat(s,bad){const el=$("acstat");if(el){el.textContent=s;el.style.color=bad?"#c0392b":"";el.style.fontWeight=bad?"700":"";}}
+function showErr(e){lastErr=(e&&(e.code||e.message))||"未知";const c=String(lastErr).replace("firestore/","");setStat("⚠️ 沒有同步成功："+(ERRS[c]||c),true);}
+function adoptRemote(list){   // 別台裝置有比較新的紀錄：換成雲端的，再重新整理
+  list.forEach(([k,v,t])=>{rawSet(k,v);rawDel(PEND(k));rawSet(BASE(k),String(t));base[k]=t;synced[k]=v;});
+  setStat("☁️ 別台裝置有新的紀錄，更新中…");setTimeout(()=>location.reload(),900);stale=true;
 }
-function queue(){ dirty=true; setStat("☁️ 同步中…"); clearTimeout(upT); upT=setTimeout(upload,2500); }
-document.addEventListener("visibilitychange",()=>{ if(document.visibilityState==="hidden"){clearTimeout(upT);upload();} });
+async function upload(){
+  if(!user||stale) return true;
+  const list=pendList(); if(!list.length){ setStat("☁️ 已同步"); return true; }
+  if(busy){again=true;return false;} busy=true; again=false;
+  try{
+    const snap=await withTO(getDoc(doc(db,"users",user.uid)),20000); const d=snap.exists()?snap.data():{};
+    const o={email:user.email,updatedAt:serverTimestamp()}, sent=[], adopt=[], now=Date.now();
+    list.forEach(([k,f])=>{ const rt=+d[f+"_t"]||0, rv=d[f]||"", lv=rawGet(k)||"";
+      if(k===OWN && rt>(base[k]||0) && rv && rv!==lv && rv!==synced[k]){ adopt.push([k,rv,rt]); return; }   // 別台裝置在這之後改過這頁的紀錄：以雲端為準（避免舊畫面蓋掉新紀錄）
+      o[f]=lv; o[f+"_t"]=now; sent.push([k,lv]); });
+    if(sent.length){
+      const tot=sent.reduce((n,[,v])=>n+v.length*2,0); if(tot>1000000) throw {code:"invalid-argument"};
+      await withTO(setDoc(doc(db,"users",user.uid),o,{merge:true}),25000);
+      sent.forEach(([k,lv])=>{ base[k]=now; synced[k]=lv; rawSet(BASE(k),String(now)); if((rawGet(k)||"")===lv) rawDel(PEND(k)); });
+    }
+    lastOk=Date.now(); lastErr="";
+    if(adopt.length){ adoptRemote(adopt); busy=false; return true; }
+    busy=false;
+    if(pendList().length){ queue(); } else setStat("☁️ 已同步");
+    return true;
+  }catch(e){ busy=false; showErr(e); clearTimeout(retryT); retryT=setTimeout(()=>{if(pendList().length)upload();},30000); return false; }
+  finally{ if(again&&!busy){ again=false; clearTimeout(upT); upT=setTimeout(upload,800);} }
+}
+function queue(){ if(!lastErr) setStat("☁️ 同步中…"); clearTimeout(upT); upT=setTimeout(upload,1500); }
+document.addEventListener("visibilitychange",async()=>{
+  if(document.visibilityState==="hidden"){clearTimeout(upT);upload();return;}
+  if(!user||stale) return;
+  if(pendList().length){upload();return;}
+  try{ const snap=await withTO(getDoc(doc(db,"users",user.uid)),15000); const d=snap.exists()?snap.data():{};   // 回到這個畫面時，看看別台裝置有沒有更新
+    const ad=[]; STORES.forEach(([k,f])=>{const rt=+d[f+"_t"]||0, rv=d[f]||"", lv=rawGet(k)||""; if(!(rt>(base[k]||0))||!rv||rv===lv) return;
+      if(k===OWN) ad.push([k,rv,rt]); else if(lv===(synced[k]||"")){ rawSet(k,rv); synced[k]=rv; base[k]=rt; rawSet(BASE(k),String(rt)); } });   // 其他遊戲的紀錄：沒改過就悄悄換新
+    if(ad.length) adoptRemote(ad);
+  }catch(e){}
+});
 window.addEventListener("pagehide",()=>{clearTimeout(upT);upload();});
-function setStat(s){const el=$("acstat");if(el)el.textContent=s;}
+window.addEventListener("storage",e=>{   // 同一台裝置另一個分頁改了紀錄：這個分頁的畫面已經是舊的
+  if(!started||e.key!==OWN) return;
+  if(window.top!==window) return;
+  stale=true; if(document.visibilityState==="visible") location.reload();
+});
+document.addEventListener("visibilitychange",()=>{ if(stale&&document.visibilityState==="visible"&&!$("gate").offsetParent) location.reload(); });
 
 onAuthStateChanged(auth,async u=>{
   if(!u){ if(started){ location.reload(); } $("gate").style.display="flex"; $("gbtn").disabled=false; return; }
   user=u; $("gate").querySelector("p").textContent="載入你的紀錄中…";
   let d={}, ok=true;
-  try{ const snap=await getDoc(doc(db,"users",u.uid)); d=snap.exists()?snap.data():{}; }catch(e){ ok=false; }
+  try{ const snap=await withTO(getDoc(doc(db,"users",u.uid)),20000); d=snap.exists()?snap.data():{}; }catch(e){ ok=false; }
   STORES.forEach(([k,f,ow])=>{
-    const owner=localStorage.getItem(ow), remote=d[f]||"";
-    if(!ok){ if(owner!==u.uid) localStorage.removeItem(k); }        // 離線時只用自己的紀錄
-    else if(remote){ rawSet(k,remote); }
-    else if(owner&&owner!==u.uid){ localStorage.removeItem(k); }    // 別人的紀錄不要帶過來
-    else if(!owner&&localStorage.getItem(k)){ dirty=true; }         // 第一次登入：把這台裝置原本的紀錄搬上去
-    rawSet(ow,u.uid);
+    const owner=rawGet(ow), remote=d[f]||"", rt=+d[f+"_t"]||0, mine=owner===u.uid, lb=+rawGet(BASE(k))||0;
+    if(!mine){ rawDel(PEND(k)); rawDel(BASE(k)); }
+    if(!ok){ if(!mine) rawDel(k); base[k]=lb; }                                   // 離線時只用自己的紀錄
+    else if(mine&&isPend(k)&&rawGet(k)&&rt<=lb){ base[k]=lb; }                    // 這台裝置有還沒上傳的修改：保留，等一下上傳
+    else if(remote){ rawSet(k,remote); rawDel(PEND(k)); base[k]=rt; rawSet(BASE(k),String(rt)); }
+    else if(owner&&!mine){ rawDel(k); base[k]=0; }                                 // 別人的紀錄不要帶過來
+    else if(rawGet(k)){ rawSet(PEND(k),String(Date.now())); base[k]=0; }         // 雲端沒有：把這台裝置原本的紀錄搬上去
+    rawSet(ow,u.uid); synced[k]=isPend(k)&&ok?(remote||""):(rawGet(k)||"");
   });
   start(u);
-  if(dirty) upload();
+  if(!ok) showErr({code:"unavailable"}); else if(pendList().length) upload();
 });
 
 function start(u){
   if(started) return; started=true;
-  localStorage.setItem=function(k,v){ rawSet(k,v); if(WATCH.has(k)) queue(); };
-  const rawRm=localStorage.removeItem.bind(localStorage); localStorage.removeItem=function(k){ rawRm(k); if(WATCH.has(k)) queue(); };
+  localStorage.setItem=function(k,v){
+    if(WATCH.has(k)){ if(stale) return; try{rawSet(k,v);}catch(e){showErr({code:"quota"});throw e;} rawSet(PEND(k),String(Date.now())); queue(); return; }
+    rawSet(k,v);
+  };
+  localStorage.removeItem=function(k){ rawDel(k); if(WATCH.has(k)&&!stale){ rawSet(PEND(k),String(Date.now())); queue(); } };
   $("gate").style.display="none";
   const name=(u.email||"").replace(DOMAIN,"");
   const bar=document.createElement("div"); bar.id="acct";
-  bar.innerHTML=`<span>👤 ${name.replace(/[<>&]/g,"")}</span><span id="acstat">☁️ 已同步</span>${PARENT_UIDS.includes(u.uid)?'<button id="acall">👨‍👩‍👧 全部帳號</button>':""}<button id="acout">登出</button>`;
+  bar.innerHTML=`<span>👤 ${name.replace(/[<>&]/g,"")}</span><span id="acstat" style="cursor:pointer" title="點一下看同步狀態">☁️ 已同步</span>${PARENT_UIDS.includes(u.uid)?'<button id="acall">👨‍👩‍👧 全部帳號</button>':""}<button id="acout">登出</button>`;
   document.body.appendChild(bar);
-  $("acout").onclick=async()=>{ clearTimeout(upT); await upload(); [["islandExplorer.v1","","islandExplorer.owner"],["tt99game","","tt99game.owner"],["tt99","","tt99.owner"],["tt99g10","","tt99g10.owner"],["drm-piano-v1","","drmPiano.owner"]].forEach(([k,,ow])=>{localStorage.removeItem(k);localStorage.removeItem(ow)}); await signOut(auth); };
+  if(pendList().length) setStat("☁️ 同步中…");
+  $("acstat").onclick=()=>{ const p=pendList().length; alert((p?"還有 "+p+" 份紀錄等著上傳雲端。":"紀錄都已經存到雲端了。")+(lastOk?"\n上次同步成功："+new Date(lastOk).toLocaleTimeString("zh-TW"):"")+(lastErr?"\n上次錯誤："+lastErr:"")); if(p) upload(); };
+  $("acout").onclick=async()=>{ clearTimeout(upT); setStat("☁️ 上傳中…"); for(let i=0;i<120&&busy;i++) await new Promise(r=>setTimeout(r,250)); const okUp=await upload();
+    if(!okUp||pendList().length){ if(!confirm("⚠️ 這台裝置還有紀錄沒有存到雲端（"+(ERRS[String(lastErr).replace("firestore/","")]||lastErr||"網路問題")+"）。\n現在登出，這些紀錄會不見。\n\n按「取消」先不要登出（建議），按「確定」仍要登出。")) return; }
+    [["islandExplorer.v1","","islandExplorer.owner"],["tt99game","","tt99game.owner"],["tt99","","tt99.owner"],["tt99g10","","tt99g10.owner"],["drm-piano-v1","","drmPiano.owner"]].forEach(([k,,ow])=>{rawDel(k);rawDel(ow);rawDel(PEND(k));rawDel(BASE(k));}); await signOut(auth); };
   if($("acall")) $("acall").onclick=showAll;
   // 依序執行遊戲程式
   document.querySelectorAll('script[type="text/x-deferred"]').forEach(old=>{ const s=document.createElement("script"); s.textContent=old.textContent; old.replaceWith(s); });
@@ -252,11 +307,11 @@ async function showAll(){
     qs.forEach(d=>{ const v=d.data(); let m={}; try{m=JSON.parse(v.data||"{}")}catch(e){}
       const other=[["data_tt99game","數學大冒險"],["data_tt99","乘法遊樂園"],["data_tt99g10","乘法遊戲島"],["data_piano","鋼琴"]].filter(([f])=>v[f]).map(([,n])=>n).join("、")||"—";
       const profs=Object.values(m.profiles||{});
-      const when=v.updatedAt&&v.updatedAt.toDate?v.updatedAt.toDate().toLocaleString("zh-TW"):"—";
-      if(!profs.length) rows.push(`<tr><td>${(v.email||"").replace(DOMAIN,"")}</td><td>—</td><td></td><td></td><td></td><td></td><td>${other}</td><td>${when}</td></tr>`);
+      const when=v.updatedAt&&v.updatedAt.toDate?v.updatedAt.toDate().toLocaleString("zh-TW"):"—";const kb=Math.round(["data","data_tt99game","data_tt99","data_tt99g10","data_piano"].reduce((n,f)=>n+String(v[f]||"").length*2,0)/1024);const whenS=when+"<br><small>"+kb+" KB</small>";
+      if(!profs.length) rows.push(`<tr><td>${(v.email||"").replace(DOMAIN,"")}</td><td>—</td><td></td><td></td><td></td><td></td><td>${other}</td><td>${whenS}</td></tr>`);
       profs.forEach(p=>{ const lv=Object.keys(p.levels||{}).length, wr=Object.keys(p.wrong||{}).length, e=p.eng||{};
         const ed=Object.keys((e.stats||{}).days||{}).length, el=Object.values(e.learned||{}).reduce((s,x)=>s+Object.keys(x).length,0);
-        rows.push(`<tr><td>${(v.email||"").replace(DOMAIN,"")}</td><td>${String(p.name||"").replace(/[<>&]/g,"")}</td><td>🐚 ${p.shells||0}</td><td>${lv} 關</td><td>${wr} 題</td><td>英文 ${ed} 天・${el} 課</td><td>${other}</td><td>${when}</td></tr>`); });
+        rows.push(`<tr><td>${(v.email||"").replace(DOMAIN,"")}</td><td>${String(p.name||"").replace(/[<>&]/g,"")}</td><td>🐚 ${p.shells||0}</td><td>${lv} 關</td><td>${wr} 題</td><td>英文 ${ed} 天・${el} 課</td><td>${other}</td><td>${whenS}</td></tr>`); });
     });
     box.querySelector("#aload").outerHTML=`<table><tr><th>帳號</th><th>隊員</th><th>貝殼</th><th>闖過</th><th>錯題</th><th>英文島</th><th>其他遊戲</th><th>最後同步</th></tr>${rows.join("")}</table><p style="font-size:13px;color:#888">新增、停用帳號或重設密碼，請到 Firebase 主控台 → Authentication → 使用者。</p>`;
   }catch(e){ box.querySelector("#aload").textContent="讀不到（請確認資料庫規則裡有你的家長 UID）："+(e.code||e.message); }
