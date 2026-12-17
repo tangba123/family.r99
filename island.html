@@ -399,7 +399,7 @@ body.panel-open .camctl{right:372px}
 .v8grid{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;max-width:560px;margin:10px auto}.v8cell{aspect-ratio:1;border:3px solid #dfe6ee;border-radius:16px;background:#fff;padding:4px;cursor:pointer}.v8cell.on{border-color:#f2b632;background:#fff7dc;box-shadow:0 0 0 3px #f2b63255}
 @media(max-width:520px){.v8grid{grid-template-columns:repeat(3,1fr)}}
 .v8msg{min-height:30px;text-align:center;font-weight:700;margin:8px 0;color:#b5442b}.v8msg.good{color:#2e9d5b}.v8nums{grid-template-columns:repeat(3,1fr)}
-.inbox.v8on{outline:3px solid #f2b632}.v8pad{margin:8px auto!important;max-width:340px}.v8clock{max-width:78vw;height:auto}.v8dig{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:26px;font-weight:800;letter-spacing:1px}
+.inbox.v8on{outline:3px solid #f2b632}.v8pad{margin:8px auto!important;max-width:340px}.v8clock{max-width:78vw;height:auto;cursor:grab;user-select:none;-webkit-user-select:none;touch-action:none}.clockgame{user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}.v8dig{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:26px;font-weight:800;letter-spacing:1px}
 .v8sent{border:2px solid #e3e8ee;border-radius:16px;padding:10px 12px;margin:10px 0;background:#fff}.v8sent.ok{border-color:#8fd3a8;background:#f2fbf5}.v8ex{margin:6px 0 6px 10px;color:#3d5266}.v8sb{display:flex;gap:6px;flex-wrap:wrap;align-items:center}.v8sb .note{flex:1}
 .v8rep table{width:100%;border-collapse:collapse;margin:6px 0 12px}.v8rep td,.v8rep th{border:1px solid #dde3ea;padding:6px;text-align:center}.v8rep th{background:#fff1cc}
 </style>
@@ -2499,7 +2499,7 @@ function v8Clock(h,m,o){o=o||{};const R=120,C=130;let s=`<svg class="v8clock" wi
   const ma=m*6*Math.PI/180,ha=((h%12)*30+m*.5)*Math.PI/180;
   s+=`<line id="v8hh" x1="${C}" y1="${C}" x2="${C+60*Math.sin(ha)}" y2="${C-60*Math.cos(ha)}" stroke="#e8743b" stroke-width="12" stroke-linecap="round"/>`;
   s+=`<line id="v8mh" x1="${C}" y1="${C}" x2="${C+92*Math.sin(ma)}" y2="${C-92*Math.cos(ma)}" stroke="#2f80c9" stroke-width="7" stroke-linecap="round"/>`;
-  if(o.drag)s+=`<circle cx="${C+92*Math.sin(ma)}" cy="${C-92*Math.cos(ma)}" r="13" fill="#2f80c9" opacity=".35"/><circle cx="${C+60*Math.sin(ha)}" cy="${C-60*Math.cos(ha)}" r="15" fill="#e8743b" opacity=".35"/>`;
+  if(o.drag)s+=`<circle id="v8mk" cx="${C+92*Math.sin(ma)}" cy="${C-92*Math.cos(ma)}" r="16" fill="#2f80c9" opacity=".35"/><circle id="v8hk" cx="${C+60*Math.sin(ha)}" cy="${C-60*Math.cos(ha)}" r="17" fill="#e8743b" opacity=".35"/>`;
   return s+`<circle cx="${C}" cy="${C}" r="8" fill="#1f3347"/></svg>`;}
 const v8Fmt=(h,m)=>`${h} 時 ${m} 分`;
 const v8Dig=(h,m)=>`${h}:${String(m).padStart(2,"0")}`;
@@ -2516,7 +2516,7 @@ function gDClock(){const mode=G.cfg.mode,N=6;rerender=()=>{};
   let r=0,T=0,val=["",""],fld=0,shown=false;
   const draw=(msg="",good)=>{const t=R[Math.min(r,N-1)];let inner="";
     if(mode==="set"){const [h,m]=v8HM(T);inner=`<div class="target zyok">第 ${r+1} / ${N} 題：請撥到 <b>${v8Fmt(t.h,t.m)}</b></div><div class="visual" id="v8cv">${v8Clock(h,m,{drag:1})}</div>
-       <p class="note zyok" style="text-align:center">拖<b style="color:#2f80c9">藍色長針</b>（分針）轉一圈，<b style="color:#e8743b">橘色短針</b>（時針）會跟著走一大格。也可以直接拖短針。</p><p class="zyok" style="text-align:center;font-weight:700">現在撥到：${v8Fmt(h,m)}</p>`;}
+       <p class="note zyok" style="text-align:center">拖<b style="color:#2f80c9">藍色長針</b>（分針）轉一圈，<b style="color:#e8743b">橘色短針</b>（時針）會跟著走一大格。也可以直接拖短針。</p><p style="text-align:center;font-weight:700"><span class="zyok">現在撥到：</span><span id="v8nh">${h}</span> <span class="zyok">時</span> <span id="v8nm">${m}</span> <span class="zyok">分</span></p>`;}
     else if(mode==="read"||mode==="pass"){const head=mode==="read"?`看時鐘，現在是幾時幾分？`:`現在是 ${v8Fmt(t.h,t.m)}，${t.fw?"再過":""}${t.d} 分鐘${t.fw?"":"前"}是幾時幾分？`;
       inner=`<div class="target zyok">第 ${r+1} / ${N} 題：${head}</div><div class="visual">${v8Clock(mode==="pass"&&shown?t.ah:t.h,mode==="pass"&&shown?t.am:t.m)}</div>
        <div class="inrow" style="justify-content:center"><span class="inbox nozy ${fld===0?"v8on":""}" data-f="0">${val[0]||"&nbsp;"}</span><span class="zyok">時</span><span class="inbox nozy ${fld===1?"v8on":""}" data-f="1">${val[1]||"&nbsp;"}</span><span class="zyok">分</span></div>${v8Pad()}`;}
@@ -2543,15 +2543,20 @@ function gDClock(){const mode=G.cfg.mode,N=6;rerender=()=>{};
       else if(mode==="pass")tip=t.fw?"先走到下一個整點，再走剩下的分鐘。分鐘不會超過 59！":"往回數：先退到整點，再退剩下的分鐘。";
       val=["",""];fld=0;return draw("再想想："+tip);}
     if(val[fld].length<2){val[fld]=(val[fld]==="0"?"":val[fld])+x;Sound.sfx("click");if(fld===0&&(val[0].length===2||+val[0]>1))fld=1;}draw();};
-  function bindDrag(){const sv=$app.querySelector(".v8clock");if(!sv)return;let grab=null;
+  function bindDrag(){const sv=$app.querySelector(".v8clock");if(!sv)return;let grab=null;const C=130;
     const ang=e=>{const b=sv.getBoundingClientRect(),x=e.clientX-b.left-b.width/2,y=e.clientY-b.top-b.height/2;let a=Math.atan2(x,-y)*180/Math.PI;if(a<0)a+=360;return a;};
+    const setHands=()=>{const [h,m]=v8HM(T),ma=m*6*Math.PI/180,ha=((h%12)*30+m*.5)*Math.PI/180;const q=id=>sv.querySelector("#"+id);
+      const mx=C+92*Math.sin(ma),my=C-92*Math.cos(ma),hx=C+60*Math.sin(ha),hy=C-60*Math.cos(ha);
+      q("v8mh").setAttribute("x2",mx);q("v8mh").setAttribute("y2",my);q("v8hh").setAttribute("x2",hx);q("v8hh").setAttribute("y2",hy);
+      q("v8mk").setAttribute("cx",mx);q("v8mk").setAttribute("cy",my);q("v8hk").setAttribute("cx",hx);q("v8hk").setAttribute("cy",hy);
+      const nh=document.getElementById("v8nh"),nm=document.getElementById("v8nm");if(nh)nh.textContent=h;if(nm)nm.textContent=m;};
     const upd=e=>{const a=ang(e);if(grab==="m"){const nm=Math.round(a/6)%60,cm=T%60;let d=nm-cm;if(d>30)d-=60;if(d<-30)d+=60;T=v8Bump(T,d);}
-      else{const m=T%60;let best=0,bd=999;for(let H=0;H<12;H++){const ha=(H*30+m*.5)%360;let dd=Math.abs(ha-a);dd=Math.min(dd,360-dd);if(dd<bd){bd=dd;best=H;}}T=best*60+m;}
-      const [h,mm]=v8HM(T);const cv=document.getElementById("v8cv");if(cv)cv.innerHTML=v8Clock(h,mm,{drag:1});const lab=$app.querySelector(".clockgame > p.zyok:last-of-type");if(lab){lab.textContent="現在撥到："+v8Fmt(h,mm);applyZhuyin(lab);}bindSv();};
-    function bindSv(){const s2=$app.querySelector(".v8clock");s2.onpointerdown=e=>{e.preventDefault();const a=ang(e),[h,m]=v8HM(T),ma=m*6,ha=((h%12)*30+m*.5);const dm=Math.min(Math.abs(a-ma),360-Math.abs(a-ma)),dh=Math.min(Math.abs(a-ha),360-Math.abs(a-ha));
-        const b=s2.getBoundingClientRect(),dist=Math.hypot(e.clientX-b.left-b.width/2,e.clientY-b.top-b.height/2)/(b.width/260);grab=(dist<75&&dh<35)||dh+8<dm?"h":"m";try{s2.setPointerCapture(e.pointerId);}catch(_){}upd(e);};
-      s2.onpointermove=e=>{if(grab)upd(e);};s2.onpointerup=s2.onpointercancel=()=>{grab=null;};}
-    bindSv();}
+      else{const m=T%60;let best=0,bd=999;for(let H=0;H<12;H++){const ha=(H*30+m*.5)%360;let dd=Math.abs(ha-a);dd=Math.min(dd,360-dd);if(dd<bd){bd=dd;best=H;}}T=best*60+m;}setHands();};
+    sv.addEventListener("pointerdown",e=>{e.preventDefault();const a=ang(e),[h,m]=v8HM(T),ma=m*6,ha=((h%12)*30+m*.5);const dm=Math.min(Math.abs(a-ma),360-Math.abs(a-ma)),dh=Math.min(Math.abs(a-ha),360-Math.abs(a-ha));
+      const b=sv.getBoundingClientRect(),dist=Math.hypot(e.clientX-b.left-b.width/2,e.clientY-b.top-b.height/2)/(b.width/260);grab=(dist<78&&dh<40)||dh+8<dm?"h":"m";try{sv.setPointerCapture(e.pointerId);}catch(_){}upd(e);});
+    sv.addEventListener("pointermove",e=>{if(grab){e.preventDefault();upd(e);}});
+    const end=()=>{grab=null;};sv.addEventListener("pointerup",end);sv.addEventListener("pointercancel",end);sv.addEventListener("lostpointercapture",end);
+    sv.addEventListener("dragstart",e=>e.preventDefault());}
   draw();}
 
 /* ---------- 🔷 圖形偵探 ---------- */
@@ -2625,7 +2630,7 @@ function gPerim(){const N=5;rerender=()=>{};let r=0,val="";const kinds=shuffle([
     $app.querySelectorAll("[data-np]").forEach(b=>b.onclick=()=>{const x=b.dataset.np;if(x==="⌫"){val=val.slice(0,-1);return draw(msg,good);}
       if(x[0]==="✔"){if(!val)return;if(+val===t.ans){Sound.sfx("correct");r++;val="";const e=t.e;if(r>=N){draw("全部答對！"+e,true);gWin();}else{t=mk(kinds[r]);draw("答對了！"+e,true);}}else{gMiss($app.querySelector(".inbox"));val="";draw("周長要把每一條邊都加起來。一樣長的邊也要算進去喔！");}return;}
       if(val.length<3){val+=x;Sound.sfx("click");}draw(msg,good);});};draw();}
-{const _sg=startGame;startGame=function(lid,gi){const cfg=GAMES[lid]&&GAMES[lid][gi];const F={dclock:gDClock,shapetap:gShapeTap,vcount:gVCount,dots:gDots,perim:gPerim}[cfg&&cfg.type];
+{const _sg=startGame;startGame=function(lid,gi){if(LEVELS[lid]&&LEVELS[lid].v8&&!(V8.games[lid]||[])[gi])return showSprint(LEVELS[lid].isl);const cfg=GAMES[lid]&&GAMES[lid][gi];const F={dclock:gDClock,shapetap:gShapeTap,vcount:gVCount,dots:gDots,perim:gPerim}[cfg&&cfg.type];
   if(!F)return _sg.apply(this,arguments);G={lid,gi,cfg:Object.assign({},cfg),mistakes:0,done:false};$hud.innerHTML="";bgWorld(false);renderBuddy(true);Sound.play(LEVELS[lid].island.id);F();setTimeout(()=>buddySay("game",{speakIt:false}),400);};}
 
 /* ---------- 乘法弱點：再合併遊戲島、島嶼練習的錯題 ---------- */
@@ -3630,7 +3635,7 @@ function speakText(t){
   return t.replace(/【延伸】/g,"延伸題，").replace(/（　）/g,"括號").replace(/○/g,"圓圈").replace(/╳/g,"叉叉")
    .replace(/(\d)\s*×\s*(\d)/g,"$1成$2").replace(/(\d)\s*[＋+]\s*(\d)/g,"$1加$2").replace(/(\d)\s*[−\-]\s*(\d)/g,"$1減$2").replace(/\s*[=＝]\s*/g,"等於")
    .replace(/→/g,"，").replace(/[「」『』]/g,"")
-   .replace(/裳/g,"商").replace(/(多|秤|一樣|又|很|太)重/g,"$1眾").replace(/第一行/g,"第一航").replace(/[\u3105-\u312F˙ˊˇˋ]+/g,"").replace(/（\s*）/g,"");
+   .replace(/好強/g,"郝強").replace(/裳/g,"商").replace(/(多|秤|一樣|又|很|太)重/g,"$1眾").replace(/第一行/g,"第一航").replace(/[\u3105-\u312F˙ˊˇˋ]+/g,"").replace(/（\s*）/g,"");
 }
 function speak(text,{onend,rate}={}){
   try{
@@ -4293,7 +4298,7 @@ function gSent(){const S3=pickN(SENT[G.lid]||[],3);let r=0,next=0,tiles=[];reren
   const CS={type:"sort",gen:"clearSort",title:"想法分類",prompt:"這個想法是對的還是錯的？"};
   const CQ={type:"quick",gen:"clearQuick",title:"觀念快判",prompt:"這句話對嗎？對的按 ○，錯的按 ╳！"};
   const MOLE={m6:"twostep",m7:"mul2548",m9:"mul3679"};
-  Object.keys(GAMES).forEach(lid=>{const add=[];
+  Object.keys(GAMES).filter(l=>!l.startsWith("f_")).forEach(lid=>{const add=[];
     if(lid.startsWith("zh"))add.push(B,{type:"mole",src:"sim",title:"形近字打地鼠",prompt:"敲出正確的字！"},RACE,
       {type:"match",gen:"radical",title:"部首翻翻樂",prompt:"翻牌找出生字和它的部首！"},{type:"sent",title:"句子排排站",prompt:"把詞語排成通順的句子！"},
       {type:"pop",gen:"wrongword",title:"錯字泡泡",prompt:""});
